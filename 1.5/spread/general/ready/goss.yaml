@@ -1,0 +1,33 @@
+command:
+  id -u: {exit-status: 0, stdout: ["584792"]}
+  id -g: {exit-status: 0, stdout: ["584792"]}
+  # the service Pebble started, not only `docker exec`, runs as 584792
+  # (/proc/<pid> is owned by the process uid; comm is cut at 15 chars)
+  exporter process uid:
+    exec: sh -c 'test "$(for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = nginx-prometheu ] && stat -c %u $p; done | sort -u)" = 584792'
+    exit-status: 0
+  # touch+rm proves write access, not just mode bits
+  write /etc/exporter:
+    exec: sh -c 'touch /etc/exporter/.w && rm /etc/exporter/.w'
+    exit-status: 0
+  # Pebble make_dirs and recursive remove_path, as the charm does for certs/
+  subdirs /etc/exporter:
+    exec: sh -c 'mkdir -p /etc/exporter/certs && touch /etc/exporter/certs/server.key && chmod 600 /etc/exporter/certs/server.key && rm -r /etc/exporter/certs'
+    exit-status: 0
+file:
+  /etc/exporter: {exists: true, filetype: directory, owner: _daemon_, group: _daemon_, mode: "0750"}
+  # binaries stay root-owned, proving the chown was scoped
+  /usr/bin/nginx-prometheus-exporter: {exists: true, owner: root, group: root, mode: "0755"}
+  /etc: {exists: true, owner: root, group: root}
+# generic checks copied from the root goss.yaml
+process:
+  # this can be at most 15 chars
+  nginx-prometheu:
+    running: true
+http:
+  ready:
+    status: 200
+    url: http://localhost:9113
+  metrics:
+    status: 200
+    url: http://localhost:9113/metrics
