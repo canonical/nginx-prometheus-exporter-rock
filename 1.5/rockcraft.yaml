@@ -2,6 +2,7 @@ name: nginx-prometheus-exporter
 summary: Petrified nginx-prometheus-exporter.
 description: "Nginx prometheus exporter."
 version: "1.5.3"
+run_user: _daemon_
 base: ubuntu@26.04
 license: Apache-2.0
 services:
@@ -25,17 +26,21 @@ parts:
     override-build: |
       make nginx-prometheus-exporter
       install -D -m755 nginx-prometheus-exporter ${CRAFT_PART_INSTALL}/usr/bin/nginx-prometheus-exporter
+      # Config and certificates pushed by the charm through Pebble
+      mkdir -p ${CRAFT_PART_INSTALL}/etc/exporter
     stage:
       - usr/bin/nginx-prometheus-exporter
+      - etc/exporter
+    permissions:
+      # _daemon_ = 584792, https://discourse.ubuntu.com/t/unifying-user-identity-across-snaps-and-rocks/36469
+      - {path: etc/exporter, owner: 584792, group: 584792, mode: "750"}
   ca-certs:
     plugin: nil
     overlay-packages: [ca-certificates]
   deb-security-manifest:
-    plugin: nil
-    after:
-      - nginx-prometheus-exporter
-      - ca-certs
-    override-prime: |
-      set -x
-      mkdir -p $CRAFT_PRIME/usr/share/rocks/
-      (echo "# os-release" && cat /etc/os-release && echo "# dpkg-query" && dpkg-query --admindir=$CRAFT_PRIME/var/lib/dpkg/ -f '${db:Status-Abbrev},${binary:Package},${Version},${source:Package},${Source:Version}\n' -W) > $CRAFT_PRIME/usr/share/rocks/dpkg.query
+    plugin: make
+    source: https://github.com/canonical/rocks-security-manifest
+    source-type: git
+    source-branch: main
+    after: [nginx-prometheus-exporter, ca-certs]
+    override-prime: gen_manifest
